@@ -4,6 +4,7 @@
 
 struct sLaserData
 {
+    s32 m0_dramIndex;
     s16 m4;
     s16 m6;
     s16 m8;
@@ -33,10 +34,20 @@ struct BTL_GenericData : public sSaturnMemoryFile
     static sLaserData mLaserData;
     static sLaserData mBoltLaserData0; // 060acb74 - berserker rage bolt type 0
     static sLaserData mBoltLaserData1; // 060acb98 - berserker rage bolt type 1
+    static sLaserData mBoltLaserData2; // 060acbbc
+    static sLaserData mOrbLaserData; // 060acb2c
+    static sLaserData mVortexLaserData; // 060acb50
+    static sLaserData mSwarmLaserData; // 060acbf8
+    static std::vector<sVdp1Quad> m_0x60ae7f0_animatedQuad;
 
     static void parseLaserData(sLaserData& out, sSaturnPtr ea);
 
     static std::vector<sVdp1Quad> m_0x60a7848_animatedQuad;
+    static std::vector<sVdp1Quad> m_0x60ae588_animatedQuad;
+    static std::vector<sVdp1Quad> m_0x60ad120_animatedQuad;
+    static std::vector<sVdp1Quad> m_0x60af4a0_animatedQuad;
+    static std::vector<sVdp1Quad> m_0x60afc80_animatedQuad;
+    static std::array<quadColor, 7> m_0x60ad590_orbColors;
     static std::vector<sVdp1Quad> m_0x60a8b0c_animatedQuad;
     static std::vector<sVdp1Quad> m_0x60a8c24_animatedQuad;
     static std::vector<sVdp1Quad> m_0x60a8fb4_animatedQuad;
@@ -44,7 +55,10 @@ struct BTL_GenericData : public sSaturnMemoryFile
     static std::vector<sVdp1Quad> m_0x60a9120_animatedQuad;
     static std::vector<sVdp1Quad> m_0x60ae454_animatedQuad;
     static quadColor m_0x60ad80a_gouraudColors;
+    static quadColor m_0x60ad4f6_gouraudColors;
+    static quadColor m_0x60ad792_gouraudColors;
     static std::vector<std::vector<sVdp1Quad>> m_0x60abef4_animatedQuads;
+    static std::array<std::vector<sVdp1Quad>, 6> m_statusEffectQuads; // indexed by eDragonStatus
 
 private:
     BTL_GenericData();

@@ -2,6 +2,8 @@
 
 #include "battle/battleEnemyModels.h"
 #include "battle/interpolators/vec2FPInterpolator.h"
+#include "battle/homingLaser.h"
+#include "battle/battleTargetable.h"
 
 struct s_battleDragon;
 
@@ -80,7 +82,8 @@ struct sBTL_X0_EnemyModel : public s_workAreaTemplateWithCopy<sBTL_X0_EnemyModel
     p_workArea m314_attackSubTask;
     fixedPoint m318_animInterp;
     fixedPoint m31C_animInterpSpeed;
-    u8 m320_pad[4];
+    s16 m320_partTimer8;
+    s16 m322_partTimer19;
     // size 0x324
 };
 
@@ -120,8 +123,7 @@ struct sBTL_X0_AttackSubTask : public s_workAreaTemplate<sBTL_X0_AttackSubTask>
 };
 
 // 060b73d8 task definition: {null, 06059444, 06059b12, 06059b8e}
-// Per-part sub-task for attack sub-parts (appendages). Saturn size 0x308.
-// Minimal definition - will be expanded when per-part logic is implemented.
+// One of the four escorts the Atolm summons in X0:1 (AD 2ND)
 struct sBTL_X0_AttackSubPart : public s_workAreaTemplateWithCopy<sBTL_X0_AttackSubPart>
 {
     static TypedTaskDefinition* getTypedTaskDefinition()
@@ -134,15 +136,47 @@ struct sBTL_X0_AttackSubPart : public s_workAreaTemplateWithCopy<sBTL_X0_AttackS
     static void Draw(sBTL_X0_AttackSubPart* pThis);
     static void Delete(sBTL_X0_AttackSubPart* pThis);
 
-    u32 m14_flags;
-    u8 mFC_state;
+    struct sEnemyLifeMeterTask* m10_lifeMeter;
+    u32 m14_flags; // 0x80000000 dead, 0x40000000 damage pending display, 0x10000000 hidden
+    s_3dModel m98_model;
+    s16 mEC_hpMax;
+    s16 mEE_hp;
+    s8 mFC_state;
+    s_3dModel m104_model2;
     sBTL_X0_AttackSubTask* m154_parentAttackTask;
-    s32 m208_value;
-    s32 m29C_value;
-    s32 m2A0_value;
+    sBattleTargetable m158_targetable;
+    sVec3_FP m1BC_targetablePosition;
+    sVec3_FP m1C8_cameraPosition;
+    sVec3_FP m1D4_cameraTarget;
+    sVec3_FP m1E0_cameraRotationAccel;
+    sVec3_FP m1EC_cameraRotationSpeed;
+    sVec3_FP m1F8_cameraRotation;
+    fixedPoint m204_cameraDistance;
+    s32 m208_attackCameraActive;
+    sVec3_FP m23C_rotationAccel;
+    sVec3_FP m248_rotationSpeed;
+    sVec3_FP m254_rotation;
+    sVec3_FP m260_accel;
+    sVec3_FP m26C_velocity;
+    sVec3_FP m278_position;
+    sVec3_FP m284_homePosition;
+    sVec3_FP m290_startPosition;
+    fixedPoint m29C_scaleXY;
+    fixedPoint m2A0_scaleZ;
+    sVec3_FP m2A4_targetPosition;
+    sVec3_FP m2B0_lookAtTarget;
+    sVec3_FP m2BC_pathPoints[4];
+    fixedPoint m2EC_pathProgress;
+    s16 m2F0_damageAccumulated;
+    s16 m2F2_subState;
+    s16 m2F6_cameraTimer;
+    s16 m2F8_timer;
+    s16 m2FA_modelOffset;
+    s16 m2FC_poseOffset;
     u8 m300_partIndex;
-    u8 m301_flag;
-    s32 m304_state;
+    u8 m301_lastCommand;
+    u8 m302_pathIndex;
+    s32 m304_visible;
     // Saturn size 0x308
 };
 
@@ -152,7 +186,7 @@ struct sBTL_X0_Projectile : public s_workAreaTemplateWithCopy<sBTL_X0_Projectile
     static void Update(sBTL_X0_Projectile* pThis);
     static void Draw(sBTL_X0_Projectile* pThis);
 
-    s_fileBundle* m4_fileBundle;
+    struct s_vdp1AllocationNode* m4_vd1Allocation;
     sVec3_FP m8_position;
     u8 m14_pad[0xC];
     sVec3_FP m20_velocity;
@@ -162,7 +196,7 @@ struct sBTL_X0_Projectile : public s_workAreaTemplateWithCopy<sBTL_X0_Projectile
     u8 m4C_pad[0x40];
     sBattleTargetable* m8C_pDragonTargetable;
     sVec3_FP* m90_pDragonPosition2;
-    u8 m94_trailData[0x4C];
+    sHomingLaserTrailData m94_trail;
     s32 mE0_value;
     s16 mE4_timer1;
     s16 mE6_timer2;
@@ -171,6 +205,32 @@ struct sBTL_X0_Projectile : public s_workAreaTemplateWithCopy<sBTL_X0_Projectile
     u8 mED_pad[3];
     s16 mF0_damageType;
     u8 mF2_pad[2];
+    // Saturn size 0xF4
+};
+
+// Spiralling bolt fired by a front/back escort (060657e0)
+struct sBTL_X0_SpiralBolt : public s_workAreaTemplateWithCopy<sBTL_X0_SpiralBolt>
+{
+    static void Update(sBTL_X0_SpiralBolt* pThis);
+    static void Draw(sBTL_X0_SpiralBolt* pThis);
+    static void Delete(sBTL_X0_SpiralBolt* pThis);
+
+    struct s_vdp1AllocationNode* m4_vd1Allocation;
+    sHomingLaserTrailData m84_trail;
+    sBattleTargetable* mA0_pDragonTargetable;
+    s16 mA4_state;
+    s16 mA8_damage;
+    s16 mAA_timer;
+    fixedPoint mAC_radiusAccel;
+    fixedPoint mB0_radiusSpeed;
+    fixedPoint mB4_radius;
+    sVec3_FP mB8_position;
+    sVec3_FP mC4_velocity;
+    sVec3_FP mD0_trackedPosition;
+    sVec3_FP mDC_targetPosition;
+    s32 mE8_spiralAngle;
+    s32 mEC_hasReachedTarget;
+    fixedPoint mF0_trackProgress;
     // Saturn size 0xF4
 };
 

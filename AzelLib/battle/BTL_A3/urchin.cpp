@@ -21,37 +21,6 @@
 void springDampedStep(sVec3_FP* pCurrent, sVec3_FP* pDelta, sVec3_FP* pTarget, s32 pDeltaFactor, s32 pDistanceToTargetFactor, s8 translationOrRotation); // TODO: cleanup
 s32 checkTargetablesForDamage(p_workArea pThis, std::vector<sBattleTargetable>& param2, s16 entriesToParse, s16& param4); // TODO: cleanup
 
-struct sUrchin : public s_workAreaTemplateWithArgWithCopy<sUrchin, sGenericFormationPerTypeData*>
-{
-    sVec3_FP m8;
-    sVec3_FP m14_positionCurrent;
-    sVec3_FP m20_positionTarget;
-    sVec3_FP m2C_positionDelta;
-    sVec3_FP m38_rotationCurrent;
-    sVec3_FP m44_rotationTarget;
-    sVec3_FP m50_rotationDelta;
-    s_3dModel m5C_model;
-    s8 mAC;
-    s8 mAD;
-    s8 mAE;
-    s8 mAF;
-    s8 mB0_flags;
-    s8 mB1;
-    s8 mB2;
-    s16 mB4;
-    s16 mB6_numTargetables;
-    s16 mB8_delay;
-    s16 mBC_damage;
-    std::vector<sBattleTargetable> mC0_targetable;
-    std::vector<sVec3_FP> mC4_position;
-    p_workArea mC8;
-    sGenericFormationPerTypeData* mCC;
-    sSharedFormationState* mD0;
-    p_workArea mD4;
-    p_workArea mD8;
-    //size 0xDC
-};
-
 void initBattleTargetables(p_workArea pThis, s_3dModel* pModel, s16* param3, std::vector<sBattleTargetable>& param4, std::vector<sVec3_FP>& param5); // TODO: cleanup
 
 bool updateUrchinAnimationSequence(sUrchin* pThis, u16 param_2, int param_3, int param_4, int param_5)
@@ -904,6 +873,114 @@ LAB_06076d1c:
     pThis->getTask()->markFinished();
 }
 
+// 060772f0
+static void Urchin_updateDamage(sUrchin* pThis)
+{
+    if (pThis->mCC->m38 && !(pThis->mD0->m14[pThis->mAE].m18_statusFlags & 8) && pThis->mD0->mD[4] != 0)
+    {
+        pThis->mD0->m14[pThis->mAE].m18_statusFlags |= 8;
+        sEnemyLifeMeterTask* pLifeMeter = (sEnemyLifeMeterTask*)pThis->mC8;
+        pLifeMeter->m31 |= 1;
+        pLifeMeter->m31 |= 8;
+        pThis->mC8 = nullptr;
+        pThis->mAC = 6;
+        pThis->mAD = 0;
+    }
+
+    s16 local_30;
+    if (checkTargetablesForDamage(pThis, pThis->mC0_targetable, pThis->mB6_numTargetables, local_30) == 0)
+    {
+        if (pThis->mB0_flags & 4)
+        {
+            if (pThis->mCC->m4 == 0)
+            {
+                pThis->mB0_flags &= ~4;
+            }
+            else if (updateUrchinAnimationSequence(pThis, pThis->mCC->m1C[pThis->mB1].m1C_animationOffset, 1, 1, 1))
+            {
+                pThis->mB0_flags &= ~4;
+            }
+        }
+    }
+    else
+    {
+        pThis->mB0_flags |= 2;
+        pThis->mD0->m14[pThis->mAE].m18_statusFlags |= 0x20;
+        pThis->mB2 = 1;
+        pThis->mBC_damage += local_30;
+        pThis->mB4 -= local_30;
+        if (pThis->mB4 < 1)
+        {
+            pThis->mB4 = 0;
+            processHitTargetables(pThis, pThis->mC0_targetable, pThis->mB6_numTargetables, 0, (sEnemyLifeMeterTask*)pThis->mC8);
+            createDamageDisplayTask(pThis, pThis->mBC_damage, &pThis->m8, 0);
+            pThis->mD0->m14[pThis->mAE].m18_statusFlags |= 8;
+            sEnemyLifeMeterTask* pLifeMeter = (sEnemyLifeMeterTask*)pThis->mC8;
+            pLifeMeter->m31 |= 1;
+            pLifeMeter->m31 |= 8;
+            pThis->mC8 = nullptr;
+            pThis->mAC = 6;
+            pThis->mAD = 0;
+            return;
+        }
+
+        sVec3_FP* knockbackDir = getHitKnockbackDirection(pThis->mC0_targetable, pThis->mB6_numTargetables);
+        if (knockbackDir)
+        {
+            pThis->m2C_positionDelta[0] += MTH_Mul(pThis->mCC->m30_knockbackStrength, (*knockbackDir)[0]);
+            pThis->m2C_positionDelta[1] += MTH_Mul(pThis->mCC->m30_knockbackStrength, (*knockbackDir)[1]);
+            pThis->m2C_positionDelta[2] += MTH_Mul(pThis->mCC->m30_knockbackStrength, (*knockbackDir)[2]);
+
+            pThis->m50_rotationDelta[0] += MTH_Mul(pThis->mCC->m34_knockbackJitter, fixedPoint(randomNumber() & 0xFFFF));
+            pThis->m50_rotationDelta[1] += MTH_Mul(pThis->mCC->m34_knockbackJitter, fixedPoint(randomNumber() & 0xFFFF));
+            pThis->m50_rotationDelta[2] += MTH_Mul(pThis->mCC->m34_knockbackJitter, fixedPoint(randomNumber() & 0xFFFF));
+        }
+
+        processHitTargetables(pThis, pThis->mC0_targetable, pThis->mB6_numTargetables, 1, (sEnemyLifeMeterTask*)pThis->mC8);
+        pThis->mB0_flags |= 4;
+        if (pThis->mCC->m4 != 0)
+        {
+            initAnimation(&pThis->m5C_model, pThis->m0_fileBundle->getAnimation(pThis->mCC->m4));
+        }
+        if (pThis->mCC->m2C[1] != -1)
+        {
+            playSystemSoundEffect(pThis->mCC->m2C[1]);
+        }
+    }
+
+    urchinUpdateSub4(pThis);
+
+    if (battleEngine_isPlayerTurnActive() == 0)
+    {
+        pThis->mD0->m14[pThis->mAE].m18_statusFlags &= ~0x20;
+    }
+
+    pThis->mD0->m14[pThis->mAE].m1A_hpRatio = FP_Div(pThis->mB4 * 0x640000, fixedPoint::fromInteger(readSaturnS16(gCommonFile->getSaturnPtr(0x0020179c) + pThis->mCC->m0_enemyTypeId * 8))).toInteger();
+
+    if (pThis->mD0->m14[pThis->mAE].m1C_flags != 0)
+    {
+        s16 maxHp = readSaturnS16(gCommonFile->getSaturnPtr(0x0020179c) + pThis->mCC->m0_enemyTypeId * 8);
+        pThis->mB4 += (s16)pThis->mD0->m14[pThis->mAE].m1C_flags;
+        if (pThis->mB4 > maxHp)
+        {
+            pThis->mB4 = maxHp;
+        }
+        if (pThis->mC8)
+        {
+            ((sEnemyLifeMeterTask*)pThis->mC8)->m31 |= 2;
+        }
+        createDamageDisplayTask(pThis, -(s16)pThis->mD0->m14[pThis->mAE].m1C_flags, &pThis->m8, 0);
+        pThis->mD0->m14[pThis->mAE].m1C_flags = 0;
+    }
+
+    if (pThis->mB2 && gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m1000)
+    {
+        createDamageDisplayTask(pThis, pThis->mBC_damage, &pThis->m8, 1);
+        pThis->mBC_damage = 0;
+        pThis->mB2 = 0;
+    }
+}
+
 // 060770f0
 void Urchin_update(sUrchin* pThis)
 {
@@ -1036,120 +1113,7 @@ void Urchin_update(sUrchin* pThis)
 
         urchinUpdateSub3(&pThis->m5C_model, pThis->mC4_position);
 
-        // Post-update: m38 flag check (death trigger from formation)
-        if (pThis->mCC->m38 && !(pThis->mD0->m14[pThis->mAE].m18_statusFlags & 8) && pThis->mD0->mD[4] != 0)
-        {
-            pThis->mD0->m14[pThis->mAE].m18_statusFlags |= 8;
-            if (pThis->mC8)
-            {
-                p_workArea lifeMeter = pThis->mC8;
-                // Mark life meter flags for death
-                ((u8*)lifeMeter)[0x31] |= 1;
-                ((u8*)lifeMeter)[0x31] |= 8;
-            }
-            pThis->mC8 = nullptr;
-            pThis->mAC = 6;
-            pThis->mAD = 0;
-        }
-
-        // Damage handling
-        s16 local_30;
-        if (checkTargetablesForDamage(pThis, pThis->mC0_targetable, pThis->mB6_numTargetables, local_30) == 0)
-        {
-            if (pThis->mB0_flags & 4)
-            {
-                if (pThis->mCC->m4 == 0)
-                {
-                    pThis->mB0_flags &= ~4;
-                }
-                else if (updateUrchinAnimationSequence(pThis, pThis->mCC->m1C[pThis->mB1].m1C_animationOffset, 1, 1, 1))
-                {
-                    pThis->mB0_flags &= ~4;
-                }
-            }
-        }
-        else
-        {
-            // Took damage
-            pThis->mB0_flags |= 2;
-            pThis->mD0->m14[pThis->mAE].m18_statusFlags |= 0x20;
-            pThis->mB2 = 1;
-            pThis->mBC_damage += local_30;
-            pThis->mB4 -= local_30;
-            if (pThis->mB4 < 1)
-            {
-                pThis->mB4 = 0;
-                processHitTargetables(pThis, pThis->mC0_targetable, pThis->mB6_numTargetables, 0, (sEnemyLifeMeterTask*)pThis->mC8);
-                createDamageDisplayTask(pThis, pThis->mBC_damage, &pThis->m8, 0);
-                pThis->mD0->m14[pThis->mAE].m18_statusFlags |= 8;
-                if (pThis->mC8)
-                {
-                    ((u8*)pThis->mC8)[0x31] |= 1;
-                    ((u8*)pThis->mC8)[0x31] |= 8;
-                }
-                pThis->mC8 = nullptr;
-                pThis->mAC = 6;
-                pThis->mAD = 0;
-                goto post_damage;
-            }
-
-            sVec3_FP* knockbackDir = getHitKnockbackDirection(pThis->mC0_targetable, pThis->mB6_numTargetables);
-            if (knockbackDir)
-            {
-                pThis->m2C_positionDelta[0] += MTH_Mul(fixedPoint(pThis->mCC->m18_knockbackStrength * 0x10000), (*knockbackDir)[0]);
-                pThis->m2C_positionDelta[1] += MTH_Mul(fixedPoint(pThis->mCC->m18_knockbackStrength * 0x10000), (*knockbackDir)[1]);
-                pThis->m2C_positionDelta[2] += MTH_Mul(fixedPoint(pThis->mCC->m18_knockbackStrength * 0x10000), (*knockbackDir)[2]);
-
-                pThis->m14_positionCurrent[0] += MTH_Mul(fixedPoint(pThis->mCC->m18_knockbackStrength * 0x10000 + 0x10000), fixedPoint(randomNumber() & 0xFFFF));
-                pThis->m14_positionCurrent[1] += MTH_Mul(fixedPoint(pThis->mCC->m18_knockbackStrength * 0x10000 + 0x10000), fixedPoint(randomNumber() & 0xFFFF));
-                pThis->m14_positionCurrent[2] += MTH_Mul(fixedPoint(pThis->mCC->m18_knockbackStrength * 0x10000 + 0x10000), fixedPoint(randomNumber() & 0xFFFF));
-            }
-
-            processHitTargetables(pThis, pThis->mC0_targetable, pThis->mB6_numTargetables, 1, (sEnemyLifeMeterTask*)pThis->mC8);
-            pThis->mB0_flags |= 4;
-            if (pThis->mCC->m4 != 0)
-            {
-                initAnimation(&pThis->m5C_model, pThis->m0_fileBundle->getAnimation(pThis->mCC->m4));
-            }
-            if (pThis->mCC->m28[1] != -1)
-            {
-                playSystemSoundEffect(pThis->mCC->m28[1]);
-            }
-        }
-post_damage:
-
-        urchinUpdateSub4(pThis);
-
-        if (battleEngine_isPlayerTurnActive() == 0)
-        {
-            pThis->mD0->m14[pThis->mAE].m18_statusFlags &= ~0x20;
-        }
-
-        pThis->mD0->m14[pThis->mAE].m1A_hpRatio = FP_Div(pThis->mB4 * 0x640000, fixedPoint::fromInteger(readSaturnS16(gCommonFile->getSaturnPtr(0x0020179c) + pThis->mCC->m0_enemyTypeId * 4))).toInteger();
-
-        // Healing from m1C_flags
-        if (pThis->mD0->m14[pThis->mAE].m1C_flags != 0)
-        {
-            s16 maxHp = readSaturnS16(gCommonFile->getSaturnPtr(0x0020179c) + pThis->mCC->m0_enemyTypeId * 4);
-            pThis->mB4 += (s16)pThis->mD0->m14[pThis->mAE].m1C_flags;
-            if (pThis->mB4 > maxHp)
-            {
-                pThis->mB4 = maxHp;
-            }
-            if (pThis->mC8)
-            {
-                ((u8*)pThis->mC8)[0x31] |= 2;
-            }
-            createDamageDisplayTask(pThis, -(s16)pThis->mD0->m14[pThis->mAE].m1C_flags, &pThis->m8, 0);
-            pThis->mD0->m14[pThis->mAE].m1C_flags = 0;
-        }
-
-        if (pThis->mB2 && gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m1000)
-        {
-            createDamageDisplayTask(pThis, pThis->mBC_damage, &pThis->m8, 1);
-            pThis->mBC_damage = 0;
-            pThis->mB2 = 0;
-        }
+        Urchin_updateDamage(pThis);
     }
 }
 

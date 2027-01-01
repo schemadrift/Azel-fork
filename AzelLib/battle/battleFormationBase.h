@@ -16,7 +16,7 @@ struct sEntityGroup
 struct sFormationPositionBlock
 {
     sVec3_FP m0_position;
-    u8 mC_pad[0x18 - 0x0C];
+    sVec3_FP mC_rotation;
     sVec3_FP m18_velocity;
     u8 m24_pad[4];
     s32 m28_altitudeOffset;
@@ -33,6 +33,7 @@ typedef void (*formationUpdateCallback)(sFormationTaskBase*);
 
 struct sFormationTaskBase : public s_workAreaTemplateWithCopy<sFormationTaskBase>
 {
+    u32 m14_phaseFlags;
     s16 m20;
     s16 m22;
     s16 m24_counter1;
@@ -62,6 +63,9 @@ void formationCleanupEntityArray(sEntityGroup* pGroup);
 s32 formationAreAllEntitiesDead(sEntityGroup* pGroup);
 s32 formationCheckEntityFlag(sEntityGroup* pGroup, u32 flagBit);
 void formationUpdatePosition(sFormationPositionBlock* pBlock, sVec3_FP* pBattleCenter);
+void formationEnableAttackCamera(sFormationTaskBase* pThis);
+void formationDrawDebug(p_workArea pThis, sSaturnPtr stateNames);
+void formationPositionBlockDrawDebug(sFormationPositionBlock* pBlock, s32 row);
 void formationApplyAutoScroll(sFormationTaskBase* pThis);
 void formationSubStateMachine(sFormationTaskBase* pThis, sEntityGroup* pGroup);
 void formationTriggerAttack(sEntityGroup* pGroup, s8 attackType);

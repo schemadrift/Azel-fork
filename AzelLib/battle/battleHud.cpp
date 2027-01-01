@@ -246,9 +246,8 @@ void battleHud_drawStatusString(s_battleOverlay_20* pThis)
         if (activeCount == 1)
         {
             pThis->mD_statusCycleIndex = (u8)(spriteEntryIndex - 1);
-            u32 statusTimerIndex = pThis->mD_statusCycleIndex * 2;
             shouldBlink = blinkPhase;
-            s16 statusTimer = *(s16*)((u8*)pDragon + 0x1D8 + statusTimerIndex);
+            s16 statusTimer = pDragon->m1D8_statusTimers[pThis->mD_statusCycleIndex];
             if (statusTimer > 0x78)
                 criticalHP = true;
         }
@@ -272,9 +271,8 @@ void battleHud_drawStatusString(s_battleOverlay_20* pThis)
                         pThis->mD_statusCycleIndex -= 6;
                 }
             }
-            u32 statusTimerIndex = pThis->mE_statusDisplayIndex * 2;
             shouldBlink = blinkPhase;
-            s16 statusTimer = *(s16*)((u8*)pDragon + 0x1D8 + statusTimerIndex);
+            s16 statusTimer = pDragon->m1D8_statusTimers[pThis->mE_statusDisplayIndex];
             if (statusTimer > 0x78)
                 criticalHP = true;
             spriteEntryIndex = pThis->mE_statusDisplayIndex + 1;
@@ -307,7 +305,7 @@ void battleHud_drawStatusString(s_battleOverlay_20* pThis)
     vdp1WriteEA.m8_CMDSRCA = vdp1Base + cmdsrca_offset;
     vdp1WriteEA.mA_CMDSIZE = cmdsize;
     vdp1WriteEA.mC_CMDXA = pThis->m16_part1X + 0x50;
-    vdp1WriteEA.mE_CMDYA = -((s16)pThis->m18_part1Y - 0x43);
+    vdp1WriteEA.mE_CMDYA = -(-0x43 - pThis->m18_part1Y);
 
     outputColor[0] = (*colorTable)[0];
     outputColor[1] = (*colorTable)[1];

@@ -14,6 +14,7 @@
 #include "battleGenericData.h"
 #include "kernel/graphicalObject.h"
 #include "kernel/vdp1Allocator.h"
+#include "battleDragonStatus.h"
 
 void createGunAndLaserDamage3dModel(s_workAreaCopy* pParent, sVec3_FP*, sVec3_FP*, fixedPoint);
 void update3dModelDrawFunctionForVertexAnimation(s_3dModel* r4, u8* pData);
@@ -394,7 +395,7 @@ void s_battleDragon_UpdateSub2Sub1Sub0()
         {
             offset = readSaturnS16(g_BTL_GenericData->getSaturnPtr(0x60ae368) + gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant * 2);
         }
-        s_battleDragon_InitSub3(pRider1State, offset, 0);
+        s_battleDragon_InitSub3(pRider1State, offset, 10);
     }
     else
     {
@@ -414,7 +415,7 @@ void s_battleDragon_UpdateSub2Sub1Sub1()
     u16 offset;
     if (isBattleAutoScroll() == 0)
     {
-        offset = 0x5C;
+        offset = 0x50;
     }
     else
     {
@@ -442,6 +443,26 @@ s32 isRiderAnimUpdateNecessary(s_loadRiderWorkArea* pRider)
 
     return 0;
 }
+
+struct sBattleDragonItemSparkTask : public s_workAreaTemplate<sBattleDragonItemSparkTask>
+{
+    s32 m0_counter;
+    // size 0x8
+};
+
+// BTL_A3::060a0ae0
+static void s_battleDragon_itemSparkTask_Update(sBattleDragonItemSparkTask* pThis)
+{
+    Unimplemented();
+    pThis->getTask()->markFinished();
+}
+
+static const sBattleDragonItemSparkTask::TypedTaskDefinition s_battleDragon_itemSparkTaskDefinition = {
+    nullptr,
+    &s_battleDragon_itemSparkTask_Update,
+    nullptr,
+    nullptr,
+};
 
 void s_battleDragon_UpdateSub2Sub1(s_battleDragon* pThis)
 {
@@ -506,6 +527,11 @@ void s_battleDragon_UpdateSub2Sub1(s_battleDragon* pThis)
         else
         {
             pThis->m1D0--;
+            if (pThis->m1D0 == 0)
+            {
+                createSubTask<sBattleDragonItemSparkTask>(pThis, &s_battleDragon_itemSparkTaskDefinition);
+                pThis->m1C4 &= ~0x200;
+            }
         }
     }
     else
@@ -643,6 +669,34 @@ int computeDragonDamage(int damageValue)
 
 // BTL_A3::0605bb9a createDamageDisplayNumber - implemented in battleDamageDisplay.cpp
 
+s32 createBattleCommandMenuSub2(s32 param1);
+
+// BTL_A3::060a1300
+static void s_battleDragon_applyStatusHits(s_battleDragon* pThis)
+{
+    for (s32 i = eDragonStatus_bind; i >= 0; i--)
+    {
+        if (pThis->m8C.m54 & (1 << i))
+        {
+            s_battleDragon* pDragon = gBattleManager->m10_battleOverlay->m18_dragon;
+            if ((pDragon->m1C0_statusModifiers & (1 << i)) == 0)
+            {
+                s_battleDragon_createStatusEffect(pThis, i);
+                if (i == eDragonStatus_slow)
+                {
+                    s16 val = createBattleCommandMenuSub2(0x3c);
+                    gBattleManager->m10_battleOverlay->m4_battleEngine->m3B4.m0_max = fixedPoint::fromInteger(val);
+                    gBattleManager->m10_battleOverlay->m18_dragon->m1C0_statusModifiers &= ~0x200;
+                }
+            }
+            else
+            {
+                gBattleManager->m10_battleOverlay->m18_dragon->m1D8_statusTimers[i] = readSaturnS16(g_BTL_GenericData->getSaturnPtr(0x60ae380) + i * 2);
+            }
+        }
+    }
+}
+
 // BTL_A3::0609ff48
 void s_battleDragon_UpdateSub4(s_battleDragon* pThis)
 {
@@ -720,31 +774,58 @@ void s_battleDragon_UpdateSub4(s_battleDragon* pThis)
                 impactForce = 0x20000;
                 break;
             }
-            MTH_Mul(impactForce, pThis->m8C.m34_impactVector.m0_X);
-            return;
-        }
-        else
-        {
-            // no new damage this frame
-            if (gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m1000)
+            sVec3_FP knockback;
+            knockback.m0_X = MTH_Mul(impactForce, pThis->m8C.m34_impactVector.m0_X);
+            knockback.m4_Y = MTH_Mul(impactForce, pThis->m8C.m34_impactVector.m4_Y);
+            knockback.m8_Z = MTH_Mul(impactForce, pThis->m8C.m34_impactVector.m8_Z);
+
+            // The original passes r15 (the stack pointer) as both factors: any stack address overflows the
+            // divider, so these saturate to +/-0x7FFFFFFF by the sign of the impact component.
+            const s32 stackPointer = 0x060ffc00;
+            sVec3_FP cameraShake;
+            cameraShake.m0_X = setDividend(stackPointer, stackPointer, pThis->m8C.m34_impactVector.m0_X);
+            cameraShake.m4_Y = setDividend(stackPointer, stackPointer, pThis->m8C.m34_impactVector.m4_Y);
+            cameraShake.m8_Z = setDividend(stackPointer, stackPointer, pThis->m8C.m34_impactVector.m8_Z);
+            cameraShake.m0_X = MTH_Mul(impactForce, cameraShake.m0_X);
+            cameraShake.m4_Y = MTH_Mul(impactForce, cameraShake.m4_Y);
+            cameraShake.m8_Z = MTH_Mul(impactForce, cameraShake.m8_Z);
+
+            s_battleEngine* pEngine = gBattleManager->m10_battleOverlay->m4_battleEngine;
+            if (pEngine->m38C_battleMode == eBattleModes::m8_playAttackCamera)
             {
-                if (!(pThis->m1C4 & 0x10))
+                if ((pEngine->m433_attackCameraIndex == 0) || (pEngine->m433_attackCameraIndex == 8))
                 {
-                    if (gBattleManager->m10_battleOverlay->m18_dragon->m1C0_statusModifiers & 0x400)
-                    {
-                        pThis->m1D4_damageTaken = 0;
-                    }
+                    battleGrid_addCameraDeltas(nullptr, &cameraShake);
                 }
-                else if (pThis->m1D4_damageTaken > -1)
+            }
+            else
+            {
+                battleGrid_addCameraDeltas(nullptr, &cameraShake);
+            }
+            s_battleDragon_applyStatusHits(pThis);
+            incrementAnimationRootY(&gDragonState->m78_animData, knockback.m0_X);
+            incrementAnimationRootX(&gDragonState->m78_animData, knockback.m4_Y);
+            incrementAnimationRootZ(&gDragonState->m78_animData, knockback.m8_Z);
+        }
+
+        if (gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m1000)
+        {
+            if (!(pThis->m1C4 & 0x10))
+            {
+                if (gBattleManager->m10_battleOverlay->m18_dragon->m1C0_statusModifiers & 0x400)
                 {
-                    pThis->m1C4 &= ~0x10;
-                    sVec3_FP damageOffset = sVec3_FP(0, 0, fixedPoint::fromS32(0x1000));
-                    createDamageDisplayNumber(pThis, pThis->m1D4_damageTaken, &damageOffset, 1);
                     pThis->m1D4_damageTaken = 0;
-                    if (mainGameState.gameStats.m10_currentHP < 1)
-                    {
-                        playSystemSoundEffect(0xF);
-                    }
+                }
+            }
+            else if (pThis->m1D4_damageTaken > -1)
+            {
+                pThis->m1C4 &= ~0x10;
+                sVec3_FP damageOffset = sVec3_FP(0, 0, fixedPoint::fromS32(0x1000));
+                createDamageDisplayNumber(pThis, pThis->m1D4_damageTaken, &damageOffset, 1);
+                pThis->m1D4_damageTaken = 0;
+                if (mainGameState.gameStats.m10_currentHP < 1)
+                {
+                    playSystemSoundEffect(0xF);
                 }
             }
         }
@@ -985,24 +1066,24 @@ static void s_battleDragon_DrawRiderWeapon(s_battleDragon* pThis)
 {
     if (mainGameState.gameStats.m1_dragonLevel == 8)
     {
-        if (pRider1State->m18_3dModel.m44_hotpointData[3].size() == 0)
+        if (pRider1State->m18_3dModel.m44_hotpointData[9].size() == 0)
         {
             pThis->mF0 = pThis->m8_position;
         }
         else
         {
-            transformAndAddVec(pRider1State->m18_3dModel.m44_hotpointData[3][0], pThis->mF0, cameraProperties2.m28[0]);
+            transformAndAddVec(pRider1State->m18_3dModel.m44_hotpointData[9][0], pThis->mF0, cameraProperties2.m28[0]);
         }
     }
     else
     {
-        if (pRider1State->m18_3dModel.m44_hotpointData[1].size() == 0)
+        if (pRider1State->m18_3dModel.m44_hotpointData[5].size() == 0)
         {
             pThis->mF0 = pThis->m8_position;
         }
         else
         {
-            transformAndAddVec(pRider1State->m18_3dModel.m44_hotpointData[1][0], pThis->mF0, cameraProperties2.m28[0]);
+            transformAndAddVec(pRider1State->m18_3dModel.m44_hotpointData[5][0], pThis->mF0, cameraProperties2.m28[0]);
         }
     }
 

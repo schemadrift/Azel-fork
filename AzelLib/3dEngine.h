@@ -5,6 +5,7 @@ void resetCamera(u32 x0, u32 y0, u32 x1, u32 y1, u32 centerX, u32 centerY);
 void reset3dEngine();
 void resetProjectVector();
 void pushProjectionStack();
+void setupPointLight(fixedPoint x, fixedPoint y, fixedPoint z, s32 radius);
 void dragonFieldTaskDrawSub3Sub1(); // 0601e1c8 - popProjectionStack + Saturn VDP sync
 
 void setupLight(fixedPoint r4, fixedPoint r5, fixedPoint r6, u32 r7);
@@ -108,3 +109,6 @@ s32 transformVecGetY(const sVec3_FP& vec, const sMatrix4x3& mat);
 fixedPoint transformByMatrixRow2(const sVec3_FP& r4);
 
 fixedPoint MulVec2(const sVec2_FP& r4, const sVec2_FP& r5);
+
+void lineDraw(u16 mode, s16* coords, u16 color, fixedPoint depth);
+void drawProjectedLine(std::array<sVec3_FP, 2>& line, u16 color, s32 depth);

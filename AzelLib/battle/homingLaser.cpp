@@ -19,47 +19,6 @@
 #include "battle/BTL_A3/BTL_A3_data.h"
 #include "dragonData.h"
 
-struct sHomingLaserRootTask : public s_workAreaTemplateWithCopy<sHomingLaserRootTask>
-{
-    struct sHomingLaserRootTask_sub
-    {
-        sBattleTargetable* m0_targetable;
-        sVec3_FP* m4_pLaserSource;
-        s8 m8_pLaserId;
-    };
-    std::vector<sHomingLaserRootTask_sub> m8_individualLaser;
-    s16 m64;
-    s16 m6C_status;
-    s16 m6E_numMaxEnemies;
-    // size 0x70
-};
-
-struct sHomingLaserTask : public s_workAreaTemplateWithArgWithCopy<sHomingLaserTask, sHomingLaserRootTask::sHomingLaserRootTask_sub*>
-{
-    sVec3_FP m10_laserPosition;
-    sVec3_FP m1C;
-    fixedPoint m24;
-    fixedPoint m30;
-    sVec3_FP m34_laserDelta;
-    sVec3_FP m40;
-    sVec3_FP m4C;
-    std::vector<s32> m58;
-    std::vector<s32> m5C_laserArc;
-    std::vector<sVec3_FP> m60;
-    std::vector<sVec3_FP> m64_laserTrajectory;
-    s32 m68;
-    s32 m6C_numFramesToDestination;
-    s32 m70_totalLaserNumFrames;
-    s8 m7E_status;
-    sBattleTargetable* m84_targetable;
-    s8 m80_laserIndexInGroup;
-    sVec3_FP* m88_targetablePosition;
-    sVec3_FP* m8C_laserSource;
-    sVec3_FP* m90_dragonPosition;
-    sVec2_FP m94;
-    sHomingLaserTrailData mF0;
-    // size 0x10C
-};
 
 void sHomingLaserTask_InitSub0(sHomingLaserTrailData* pThis, p_workArea param_2, sVec3_FP* param_3, u16 param_4, const sLaserData* pLaserData)
 {
@@ -95,6 +54,24 @@ void sHomingLaserTask_InitSub1(sHomingLaserTrailData* pThis, p_workArea param_2,
             pThis->m18_color[j][2] = (local_a0[i][2].toInteger() << 10) | (local_a0[i][1].toInteger() << 5) | (local_a0[i][0].toInteger()) | 0x8000;
             pThis->m18_color[j][3] = (local_a0[i][2].toInteger() << 10) | (local_a0[i][1].toInteger() << 5) | (local_a0[i][0].toInteger()) | 0x8000;
         }
+    }
+}
+
+// BTL_X0::060ab0a0
+void sHomingLaserTask_shiftTrailSegmentsNoScroll(sHomingLaserTrailData* pTrail, sVec3_FP* pNewPos)
+{
+    s32 count = pTrail->m4_numLaserNodes;
+    while (count - 1 > pTrail->m8)
+    {
+        pTrail->m0_laserNodePosition[count - 1] = pTrail->m0_laserNodePosition[count - 2];
+        count--;
+    }
+
+    pTrail->m0_laserNodePosition[0] = *pNewPos;
+
+    if (pTrail->m8 <= pTrail->m4_numLaserNodes - 1)
+    {
+        pTrail->m8 += pTrail->mC;
     }
 }
 
@@ -145,13 +122,13 @@ void sHomingLaserTask_Init(sHomingLaserTask* pThis, sHomingLaserRootTask::sHomin
 
     pThis->m30 = performModulo2(0x5b05b0, randomNumber()) - 0x2D82D8;
     computeLookAt(local_18, pThis->m94);
-    pThis->m24 = readSaturnFP(g_BTL_GenericData->getSaturnPtr(0x60AD510) + pThis->m80_laserIndexInGroup * 4);
+    pThis->m1C_rotation.m8_Z = readSaturnFP(g_BTL_GenericData->getSaturnPtr(0x60AD510) + pThis->m80_laserIndexInGroup * 4);
 
     pushCurrentMatrix();
     translateCurrentMatrix(pThis->m10_laserPosition);
     rotateCurrentMatrixShiftedY(-pThis->m94[1]);
     rotateCurrentMatrixShiftedX(-pThis->m94[0]);
-    rotateCurrentMatrixShiftedZ(pThis->m24);
+    rotateCurrentMatrixShiftedZ(pThis->m1C_rotation.m8_Z);
     sVec3_FP sStack36;
     transformAndAddVecByCurrentMatrix(&pThis->m4C, &sStack36);
     transformAndAddVec(sStack36, pThis->m40, cameraProperties2.m28[0]);
@@ -295,7 +272,7 @@ void sHomingLaserTask_Update(sHomingLaserTask* pThis)
                 pushCurrentMatrix();
                 translateCurrentMatrix(pThis->m10_laserPosition);
                 sVec3_FP local_40 = MTH_Mul(pThis->m5C_laserArc[0], pThis->m40);
-                rotateCurrentMatrixYXZ(pThis->m1C);
+                rotateCurrentMatrixYXZ(pThis->m1C_rotation);
 
                 sVec3_FP sStack52;
                 transformAndAddVecByCurrentMatrix(&local_40, &sStack52);
@@ -358,7 +335,7 @@ void sHomingLaserTask_Update(sHomingLaserTask* pThis)
         break;
     }
 
-    pThis->m24 += pThis->m30;
+    pThis->m1C_rotation.m8_Z += pThis->m30;
     pThis->m68++;
     if (pThis->mF0.m8 <= pThis->mF0.m4_numLaserNodes - 1)
     {
@@ -612,7 +589,7 @@ s32 battleEngine_getNumActiveEnemies()
     int iVar4 = 0;
     for (int i = 0; i < 0x80; i++)
     {
-        if (gBattleManager->m10_battleOverlay->m4_battleEngine->m49C_enemies[i].m0_isActive)
+        if (gBattleManager->m10_battleOverlay->m4_battleEngine->m49C_enemies[i].m0_isActive > 0)
         {
             iVar4++;
         }

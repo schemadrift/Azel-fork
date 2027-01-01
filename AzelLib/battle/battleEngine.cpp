@@ -29,6 +29,9 @@
 #include "kernel/fileBundle.h"
 #include "itemVisualEffect.h"
 #include "berserkEffects.h"
+#include "kernel/animation.h"
+#include "battleDebris.h"
+#include "berserkShared.h"
 #include "battleDamageDisplay.h"
 #include "kernel/fade.h"
 #include "interpolators/FPInterpolator.h"
@@ -45,8 +48,7 @@ void BattleEnd_deleteSub0();
 void battleEngine_updateQuadrantFromAngle(s_battleEngine* pThis, fixedPoint uParm2, s32 r6);
 s32 createBattleCommandMenuSub2(s32 param1);
 
-// BTL_A3::06096048 - particle effect for certain berserks (laser storm, etc.)
-void FUN_06096048(s_battleEngine* pThis);
+void createSparkParticlesEffect(s_battleEngine* pThis);
 
 struct sBattleCinematicBars : public s_workAreaTemplate<sBattleCinematicBars>
 {
@@ -338,12 +340,12 @@ static void battlePassiveAbilities_resetStatus()
 {
     s_battleDragon* pDragon = gBattleManager->m10_battleOverlay->m18_dragon;
     pDragon->m1C0_statusModifiers &= ~0x7f;
-    pDragon->m1D8 = 0;
-    pDragon->m1DA = 0;
-    pDragon->m1DC_poisonTimer = 0;
-    pDragon->m1DE = 0;
-    pDragon->m1E0 = 0;
-    pDragon->m1E2 = 0;
+    pDragon->m1D8_statusTimers[eDragonStatus_stun] = 0;
+    pDragon->m1D8_statusTimers[eDragonStatus_poison] = 0;
+    pDragon->m1D8_statusTimers[eDragonStatus_slow] = 0;
+    pDragon->m1D8_statusTimers[eDragonStatus_stop] = 0;
+    pDragon->m1D8_statusTimers[eDragonStatus_pain] = 0;
+    pDragon->m1D8_statusTimers[eDragonStatus_bind] = 0;
     s16 val = createBattleCommandMenuSub2(0x3c);
     gBattleManager->m10_battleOverlay->m4_battleEngine->m3B4.m0_max = fixedPoint::fromInteger(val);
 }
@@ -709,6 +711,7 @@ void battleEngine_Init(s_battleEngine* pThis, sSaturnPtr overlayBattleData)
     pThis->m484.fill(-1);
 }
 
+// BTL_A3::06065344
 void battleEngine_UpdateSub1Sub0(s32 param_1)
 {
     if (param_1 > 100)
@@ -720,7 +723,7 @@ void battleEngine_UpdateSub1Sub0(s32 param_1)
         param_1 = 0;
     }
 
-    gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC->m0 = setDividend(gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC->m2 * 65536, param_1 * 65536, 0x640000);
+    gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC->m0 = (s16)((u32)setDividend(gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC->m2 * 65536, param_1 * 65536, 0x640000) >> 16);
 }
 
 void battleEngine_UpdateSub1(int bitMask)
@@ -736,7 +739,7 @@ void battleEngine_UpdateSub1(int bitMask)
             pBattleEngine->m3B1++;
 
             sSaturnPtr pData = readSaturnEA(gCurrentBattleOverlay->getEncounterDataTable() + gBattleManager->m4_previousBattleOverlayId * 4);
-            if (readSaturnU32(pData) == 0)
+            if (pData.m_offset == 0)
             {
                 gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC->m2 = 150;
                 battleEngine_UpdateSub1Sub0(0);
@@ -744,7 +747,7 @@ void battleEngine_UpdateSub1(int bitMask)
             else
             {
                 gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC->m2 = readSaturnS16(pData + gBattleManager->m8_previousSubBattleId * 0x10 + 2);
-                battleEngine_UpdateSub1Sub0(readSaturnS8(pData + gBattleManager->m8_previousSubBattleId * 0x10 + 8 + gBattleManager->m10_battleOverlay->m4_battleEngine->m27C_dragonMovementInterpolator1.m50));
+                battleEngine_UpdateSub1Sub0(readSaturnU8(pData + gBattleManager->m8_previousSubBattleId * 0x10 + 8 + (u8)gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant));
             }
         }
         iVar7++;
@@ -1486,9 +1489,13 @@ void addTraceLog(s_battleEngine::s_27C* pThis, const char* name)
 }
 #endif
 
+// BTL_A3::0606c330
 void battleEngine_UpdateSub7Sub0Sub1Sub1(s_battleEngine::s_27C* pThis)
 {
-    pThis->m48 = (pThis->m54 - pThis->m3C) / 2;
+    // Arithmetic shift, as the original: negative odd deltas round down
+    pThis->m48[0] = (s32)(pThis->m54[0] - pThis->m3C[0]) >> 1;
+    pThis->m48[1] = (s32)(pThis->m54[1] - pThis->m3C[1]) >> 1;
+    pThis->m48[2] = (s32)(pThis->m54[2] - pThis->m3C[2]) >> 1;
     pThis->m60_currentStep = 0;
     pThis->m64_stepSize = FP_Div(0x8000000, fixedPoint::fromInteger(pThis->m68_rate));
 
@@ -1498,9 +1505,13 @@ void battleEngine_UpdateSub7Sub0Sub1Sub1(s_battleEngine::s_27C* pThis)
     }
 }
 
+// BTL_A3::0606c23c
 void battleEngine_UpdateSub7Sub0Sub1Sub2(s_battleEngine::s_27C* pThis)
 {
-    pThis->m18_middle = (pThis->m24_targetValue - pThis->mC_initialValue) / 2;
+    // Arithmetic shift, as the original: negative odd deltas round down
+    pThis->m18_middle[0] = (s32)(pThis->m24_targetValue[0] - pThis->mC_initialValue[0]) >> 1;
+    pThis->m18_middle[1] = (s32)(pThis->m24_targetValue[1] - pThis->mC_initialValue[1]) >> 1;
+    pThis->m18_middle[2] = (s32)(pThis->m24_targetValue[2] - pThis->mC_initialValue[2]) >> 1;
     pThis->m60_currentStep = 0;
     pThis->m64_stepSize = FP_Div(0x8000000, fixedPoint::fromInteger(pThis->m68_rate));
     pThis->m0_computedValue = pThis->mC_initialValue;
@@ -1578,6 +1589,7 @@ void monsterMoveDragonSub0(s_battleEngine* pThis)
     }
 }
 
+// BTL_A3::0606ca5c
 void battleEngine_enemyForcedMoveUpdate(s_battleEngine* pThis)
 {
     switch (pThis->m38D_battleSubMode)
@@ -1631,6 +1643,7 @@ void battleEngine_enemyForcedMoveUpdate(s_battleEngine* pThis)
                 pThis->m270_enemyAltitude[2] += pThis->m45C_perQuadrantDragonSpeed[0] + pThis->m45C_perQuadrantDragonSpeed[2];
                 pThis->m258[0] = 0;
                 pThis->m258[2] = -pThis->m45C_perQuadrantDragonSpeed[2];
+                iVar3 = 2;
                 break;
             case 5:
                 pThis->m270_enemyAltitude[2] += pThis->m45C_perQuadrantDragonSpeed[0] + pThis->m45C_perQuadrantDragonSpeed[2];
@@ -2104,11 +2117,13 @@ void battleEngine_playerOrbitUpdate(s_battleEngine* pThis)
     }
 }
 
+// BTL_A3::060688d2
 void battleEngine_processMovementMode(s_battleEngine* pThis)
 {
     if (!battleEngine_isPlayerTurnActive()) {
         gBattleManager->m10_battleOverlay->m4_battleEngine->m190[0]++;
         gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m200_suppressBattleInputs = 0;
+        return;
     }
 
     switch (pThis->m38C_battleMode)
@@ -2682,6 +2697,7 @@ void sEnemyAttackCamera_init(sEnemyAttackCamera* pThis)
     case 5:
         attackCamera2(&pThis->m4);
         attackCamera3(&pThis->m34, 0);
+        break;
     case 4:
         attackCamera4(&pThis->m4);
         attackCamera3(&pThis->m34, 0);
@@ -2783,6 +2799,10 @@ void sEnemyAttackCamera_update(sEnemyAttackCamera* pThis)
             battleEngineSub1_UpdateSub2(&gBattleManager->m10_battleOverlay->m4_battleEngine->m418, gBattleManager->m10_battleOverlay->m18_dragon->m8_position, pThis->m4, pThis->m10_rotation1);
             battleEngineSub1_UpdateSub2(&gBattleManager->m10_battleOverlay->m4_battleEngine->m424, gBattleManager->m10_battleOverlay->m18_dragon->m8_position, pThis->m34, pThis->m40_rotation2);
             break;
+        case 6:
+            battleEngineSub1_UpdateSub2(&gBattleManager->m10_battleOverlay->m4_battleEngine->m418, gBattleManager->m10_battleOverlay->m4_battleEngine->mC_battleCenter, pThis->m4, pThis->m10_rotation1);
+            battleEngineSub1_UpdateSub2(&gBattleManager->m10_battleOverlay->m4_battleEngine->m424, gBattleManager->m10_battleOverlay->m4_battleEngine->mC_battleCenter, pThis->m34, pThis->m40_rotation2);
+            break;
         case 7:
             if (pThis->m58 < 0x1E)
             {
@@ -2792,7 +2812,7 @@ void sEnemyAttackCamera_update(sEnemyAttackCamera* pThis)
             {
                 if (pThis->m58 < 0x5A)
                 {
-                    pThis->m34 = MTH_Mul(FP_Div(0x54 - pThis->m58, 0x3C), pThis->m28);
+                    pThis->m34 = MTH_Mul(FP_Div(0x5A - pThis->m58, 0x3C), pThis->m28);
                 }
                 else
                 {
@@ -2822,7 +2842,7 @@ void sEnemyAttackCamera_update(sEnemyAttackCamera* pThis)
             {
                 if (pThis->m58 < 0x5A)
                 {
-                    pThis->m34 = MTH_Mul(FP_Div(0x54 - pThis->m58, 0x3C), pThis->m28);
+                    pThis->m34 = MTH_Mul(FP_Div(0x5A - pThis->m58, 0x3C), pThis->m28);
                 }
                 else
                 {
@@ -2886,7 +2906,7 @@ void battleEngine_updateBattleMode_8_playAttackCamera(s_battleEngine* pThis)
         }
         return;
     case 1:
-        if (++pThis->m384_battleModeDelay > 4)
+        if (4 < pThis->m384_battleModeDelay++)
         {
             pThis->m384_battleModeDelay = 0;
             gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m2000 = 1;
@@ -2901,7 +2921,7 @@ void battleEngine_updateBattleMode_8_playAttackCamera(s_battleEngine* pThis)
         }
         break;
     case 3:
-        if (++pThis->m384_battleModeDelay > 0xF)
+        if (0xF < pThis->m384_battleModeDelay++)
         {
             pThis->m384_battleModeDelay = 0;
             pThis->m38D_battleSubMode++;
@@ -2909,7 +2929,7 @@ void battleEngine_updateBattleMode_8_playAttackCamera(s_battleEngine* pThis)
         }
         break;
     case 4:
-        if (++pThis->m384_battleModeDelay > 0xF)
+        if (0xF < pThis->m384_battleModeDelay++)
         {
             pThis->m384_battleModeDelay = 0;
             pThis->m38D_battleSubMode++;
@@ -3062,7 +3082,7 @@ void battleEngine_updateBattleMode_7(s_battleEngine* pThis)
         break;
     case 1:
         battleEngine_updateBattleMode_7_sub0();
-        if (++pThis->m384_battleModeDelay > 4)
+        if (4 < pThis->m384_battleModeDelay++)
         {
             pThis->m384_battleModeDelay = 0;
             gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m2000 = 1;
@@ -3079,7 +3099,7 @@ void battleEngine_updateBattleMode_7(s_battleEngine* pThis)
         break;
     case 3:
         battleEngine_updateBattleMode_7_sub0();
-        if (++pThis->m384_battleModeDelay > 0xf)
+        if (0xF < pThis->m384_battleModeDelay++)
         {
             pThis->m384_battleModeDelay = 0;
             gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m2000000 = 1;
@@ -3088,7 +3108,7 @@ void battleEngine_updateBattleMode_7(s_battleEngine* pThis)
         }
         break;
     case 4:
-        if (++pThis->m384_battleModeDelay > 0xf)
+        if (0xF < pThis->m384_battleModeDelay++)
         {
             pThis->m384_battleModeDelay = 0;
             pThis->m38D_battleSubMode++;
@@ -3117,6 +3137,7 @@ void battleEngine_updateBattleMode_7(s_battleEngine* pThis)
     }
 }
 
+// BTL_A3::0606897c
 void increaseStatsCount(int statIndex)
 {
     switch (statIndex)
@@ -3133,8 +3154,23 @@ void increaseStatsCount(int statIndex)
     case 3:
         mainGameState.gameStats.m64++;
         break;
+    case 4:
+        mainGameState.gameStats.m44++;
+        break;
+    case 5:
+        mainGameState.gameStats.m48++;
+        break;
+    case 6:
+        mainGameState.gameStats.m4C++;
+        break;
+    case 7:
+        mainGameState.gameStats.m50++;
+        break;
+    case 8:
+        mainGameState.gameStats.m54++;
+        break;
     default:
-        assert(0);
+        break;
     }
 }
 
@@ -3436,77 +3472,6 @@ static void refreshBattleGaugeAfterHeal()
     }
 }
 
-// BTL_A3::0608ca18
-struct sHealVisualEffectTask : public s_workAreaTemplateWithCopy<sHealVisualEffectTask>
-{
-    s16 m2C_frameCounter;
-    s32 m34_setM100;
-    // size 0x38
-};
-
-// BTL_A3::0608cd6c (simplified - particle movement and rendering stubbed)
-static void sHealVisualEffectTask_Update(sHealVisualEffectTask* pThis)
-{
-    pThis->m2C_frameCounter++;
-    if (pThis->m2C_frameCounter >= 0x46)
-    {
-        pThis->getTask()->markFinished();
-        return;
-    }
-
-    // Original consumes 6 randomNumber() calls per frame (every 0x1F frames per particle)
-    // Approximation: consume a few per frame to keep RNG roughly in sync
-    if ((pThis->m2C_frameCounter & 0x1F) == 0)
-    {
-        randomNumber(); randomNumber(); randomNumber();
-        randomNumber(); randomNumber(); randomNumber();
-    }
-
-    if (pThis->m34_setM100 == 1 && pThis->m2C_frameCounter == 0x3C)
-    {
-        gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m100_attackAnimationFinished = 1;
-    }
-}
-
-// BTL_A3::0608d4c8 (draw - particle rendering)
-static void sHealVisualEffectTask_Draw(sHealVisualEffectTask* pThis)
-{
-    Unimplemented();
-}
-
-// BTL_A3::0608ca18
-static void createHealVisualEffect(s_battleEngine* pEngine, sSaturnPtr effectData, sVec3_FP* pPosition, s32 param4, s32 numParticleTypes, s32 numParticlesPerType, s32 param7, s32 param8)
-{
-    static const sHealVisualEffectTask::TypedTaskDefinition definition = {
-        nullptr,
-        &sHealVisualEffectTask_Update,
-        &sHealVisualEffectTask_Draw,
-        nullptr,
-    };
-
-    sHealVisualEffectTask* pNewTask = createSubTaskWithCopy<sHealVisualEffectTask>(pEngine, &definition);
-    if (pNewTask == nullptr)
-    {
-        gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m100_attackAnimationFinished = 1;
-        return;
-    }
-
-    pNewTask->m2C_frameCounter = 0;
-    pNewTask->m34_setM100 = param8;
-
-    // Consume randomNumber() calls from particle initialization to keep RNG in sync
-    // Original: numParticlesPerType * (numParticleTypes * 10 + 3) calls
-    for (s32 i = 0; i < numParticlesPerType; i++)
-    {
-        for (s32 j = 0; j < numParticleTypes; j++)
-        {
-            randomNumber(); randomNumber(); randomNumber(); randomNumber(); randomNumber();
-            randomNumber(); randomNumber(); randomNumber(); randomNumber(); randomNumber();
-        }
-        randomNumber(); randomNumber(); randomNumber();
-    }
-}
-
 struct sStatusCureEffectTask : public s_workAreaTemplateWithCopy<sStatusCureEffectTask>
 {
     s16 m8_frameCounter;
@@ -3556,66 +3521,6 @@ static void createStatusCureVisualEffect(s_battleEngine* pEngine, u8 effectId)
     }
 
     refreshBattleGaugeAfterHeal();
-}
-
-// BTL_A3::0607f7e4
-struct sBlastChipEffectTask : public s_workAreaTemplateWithCopy<sBlastChipEffectTask>
-{
-    s16 m2C_frameCounter;
-    s16 m34_state;
-    // size 0x44
-};
-
-// BTL_A3::0607fe8c (simplified - full particle/light animation stubbed)
-static void sBlastChipEffectTask_Update(sBlastChipEffectTask* pThis)
-{
-    pThis->m2C_frameCounter++;
-
-    // Original has complex state machine (states 0,1,2) with particle animation
-    // State 2 sets m100 when the effect finishes
-    if (pThis->m2C_frameCounter >= 0x3C)
-    {
-        gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m100_attackAnimationFinished = 1;
-        pThis->getTask()->markFinished();
-    }
-}
-
-// BTL_A3::0607f7e4
-static p_workArea useItem_applyHealing(s_battleEngine* pThis, u8 healType)
-{
-    static const sBlastChipEffectTask::TypedTaskDefinition definition = {
-        nullptr,
-        &sBlastChipEffectTask_Update,
-        nullptr,
-        nullptr,
-    };
-
-    sBlastChipEffectTask* pNewTask = createSubTaskWithCopy<sBlastChipEffectTask>(pThis, &definition);
-    if (pNewTask == nullptr)
-    {
-        return nullptr;
-    }
-
-    pNewTask->m2C_frameCounter = 0;
-    pNewTask->m34_state = 0;
-
-    gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m20000 = 1;
-
-    // TODO: full particle array allocation, position randomization, lighting setup
-    // Original allocates particle arrays, randomizes positions using sin/cos, and sets up
-    // battleGrid light interpolation. The task update animates particles toward the target.
-
-    sVec3_FP lightColor;
-    battleResultScreen_updateSub0(0x1F, -0x1F, -0x1F, &lightColor);
-    battleGrid_setupLightInterpolation(10,
-        gBattleManager->m10_battleOverlay->m8_gridTask->m1CC_lightColor, lightColor);
-
-    sVec3_FP lightFalloff;
-    battleResultScreen_updateSub0(0x08, 0x08, 0x0A, &lightFalloff);
-    battleGrid_setupLightInterpolation2(10,
-        gBattleManager->m10_battleOverlay->m8_gridTask->m1E4_lightFalloff0, lightFalloff);
-
-    return pNewTask;
 }
 
 // BTL_A3::0606556e
@@ -3718,22 +3623,22 @@ static p_workArea useItem_applyWeaponEffect(s16 itemId)
     {
     case m2D_revive:
         pDragon->m1C0_statusModifiers &= ~0x1;
-        pDragon->m1D8 = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_stun] = 0;
         effectId = 0xF;
         break;
     case m2E_antidote:
         pDragon->m1C0_statusModifiers &= ~0x2;
-        pDragon->m1DA = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_poison] = 0;
         effectId = 0xC;
         break;
     case m2F_recover:
         pDragon->m1C0_statusModifiers &= ~0x7F;
-        pDragon->m1D8 = 0;
-        pDragon->m1DA = 0;
-        pDragon->m1DC_poisonTimer = 0;
-        pDragon->m1DE = 0;
-        pDragon->m1E0 = 0;
-        pDragon->m1E2 = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_stun] = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_poison] = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_slow] = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_stop] = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_pain] = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_bind] = 0;
         {
             s16 val = createBattleCommandMenuSub2(0x3C);
             gBattleManager->m10_battleOverlay->m4_battleEngine->m3B4.m0_max = (s32)val << 16;
@@ -3742,7 +3647,7 @@ static p_workArea useItem_applyWeaponEffect(s16 itemId)
         break;
     case m34_restoreSpeed:
         pDragon->m1C0_statusModifiers &= ~0x4;
-        pDragon->m1DC_poisonTimer = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_slow] = 0;
         {
             s16 val = createBattleCommandMenuSub2(0x3C);
             gBattleManager->m10_battleOverlay->m4_battleEngine->m3B4.m0_max = (s32)val << 16;
@@ -3751,17 +3656,17 @@ static p_workArea useItem_applyWeaponEffect(s16 itemId)
         break;
     case m35_freeAction:
         pDragon->m1C0_statusModifiers &= ~0x8;
-        pDragon->m1DE = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_stop] = 0;
         effectId = 0xE;
         break;
     case m36_anesthetic:
         pDragon->m1C0_statusModifiers &= ~0x10;
-        pDragon->m1E0 = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_pain] = 0;
         effectId = 0x10;
         break;
     case m37_unbind:
         pDragon->m1C0_statusModifiers &= ~0x20;
-        pDragon->m1E2 = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_bind] = 0;
         effectId = 0xB;
         break;
     default:
@@ -3772,12 +3677,188 @@ static p_workArea useItem_applyWeaponEffect(s16 itemId)
     return (p_workArea)1; // non-null signals success
 }
 
+struct sShieldSphereTask : public s_workAreaTemplateWithCopy<sShieldSphereTask>
+{
+    sVec3_FP mC_position;
+    sVec3_FP m18_rotation;
+    s_3dModel m88_model;
+    u8 mE4_state;
+    sVec3_FP* mE8_pPosition;
+    // size 0x128
+};
+
+// BTL_A3::06085644
+static void sShieldSphereTask_Update(sShieldSphereTask* pThis)
+{
+    pThis->mC_position = *pThis->mE8_pPosition;
+    s32 numFrames = (pThis->m88_model.m30_pCurrentAnimation == nullptr) ? 0 : pThis->m88_model.m30_pCurrentAnimation->m4_numFrames;
+    if (pThis->mE4_state == 0)
+    {
+        if ((s16)pThis->m88_model.m16_previousAnimationFrame < numFrames - 1)
+        {
+            stepAnimation(&pThis->m88_model);
+        }
+        else
+        {
+            pThis->getTask()->markFinished();
+        }
+    }
+    else if (pThis->mE4_state == 1)
+    {
+        setAnimationFrame(&pThis->m88_model, numFrames >> 1);
+        sVec3_FP velocityRandom(0x3FF, 0x3FF, 0x3FF);
+        createBoneDebrisExplosion((s_workAreaCopy*)dramAllocatorEnd[0].mC_fileBundle, &pThis->m88_model, &pThis->mC_position, &pThis->m18_rotation,
+            &gBattleManager->m10_battleOverlay->m4_battleEngine->m1A0_battleAutoScrollDelta, &velocityRandom, -0x2C, nullptr, 0, 0x1FFFFF, 0, 0x10000, 0x3C);
+        velocityRandom = sVec3_FP(0x7FF, 0x7FF, 0x7FF);
+        createBoneDebrisExplosion((s_workAreaCopy*)dramAllocatorEnd[0].mC_fileBundle, &pThis->m88_model, &pThis->mC_position, &pThis->m18_rotation,
+            &gBattleManager->m10_battleOverlay->m4_battleEngine->m1A0_battleAutoScrollDelta, &velocityRandom, -0x2C, nullptr, 0, 0x1FFFFF, 0, 0x10000, 0x3C);
+        pThis->getTask()->markFinished();
+    }
+}
+
+// BTL_A3::060857b0
+static void sShieldSphereTask_Draw(sShieldSphereTask* pThis)
+{
+    pushCurrentMatrix();
+    translateCurrentMatrix(&pThis->mC_position);
+    rotateCurrentMatrixYXZ(&pThis->m18_rotation);
+    pThis->m88_model.m18_drawFunction(&pThis->m88_model);
+    popMatrix();
+}
+
+struct sShieldTask : public s_workAreaTemplateWithCopy<sShieldTask>
+{
+    sVec3_FP mC_position;
+    s32 mDC_scale;
+    u8 mE4_state;
+    sVec3_FP* mE8_pPosition;
+    s16 mEC_timer;
+    s16 mEE;
+    s16 mF0_counter;
+    s16 mF2_period;
+    // size 0x128
+};
+
+// BTL_A3::060855a4
+static void shield_createSphere(sShieldTask* pThis, sVec3_FP* pPosition)
+{
+    static const sShieldSphereTask::TypedTaskDefinition definition = {
+        nullptr,
+        &sShieldSphereTask_Update,
+        &sShieldSphereTask_Draw,
+        nullptr,
+    };
+
+    sShieldSphereTask* pNewTask = createSiblingTaskWithCopy<sShieldSphereTask>(pThis, &definition);
+    if (pNewTask == nullptr)
+    {
+        return;
+    }
+    pNewTask->m0_fileBundle = dramAllocatorEnd[0].mC_fileBundle->m0_fileBundle;
+    s_fileBundle* pBundle = pNewTask->m0_fileBundle;
+    if (!init3DModelRawData(pNewTask, &pNewTask->m88_model, 0, pBundle, 4, pBundle->getAnimation(0x9C),
+        pBundle->getStaticPose(0x90, pBundle->getModelHierarchy(4)->countNumberOfBones()), nullptr, nullptr))
+    {
+        pNewTask->getTask()->markFinished();
+    }
+    stepAnimation(&pNewTask->m88_model);
+    pNewTask->mE8_pPosition = pPosition;
+    playSystemSoundEffect(0x11);
+    if ((gBattleManager->m10_battleOverlay->m18_dragon->m1C0_statusModifiers & 0x400) == 0)
+    {
+        pNewTask->mE4_state = 1;
+    }
+    else
+    {
+        pNewTask->mE4_state = 0;
+    }
+}
+
+// BTL_A3::060853a4
+static void sShieldTask_Update(sShieldTask* pThis)
+{
+    s_battleDragon* pDragon = gBattleManager->m10_battleOverlay->m18_dragon;
+    pThis->mC_position = *pThis->mE8_pPosition;
+    if (pThis->mE4_state < 2)
+    {
+        if ((pThis->mF0_counter == 0) || (pThis->mF0_counter == 5))
+        {
+            shield_createSphere(pThis, pThis->mE8_pPosition);
+        }
+        pThis->mF0_counter++;
+        if (pThis->mF2_period <= pThis->mF0_counter)
+        {
+            pThis->mF0_counter = 0;
+        }
+    }
+
+    switch (pThis->mE4_state)
+    {
+    case 0:
+        if (pThis->mDC_scale < 0x10000)
+        {
+            pThis->mDC_scale += 0xCCC;
+        }
+        else
+        {
+            pThis->mDC_scale = 0x10000;
+            pThis->mE4_state++;
+            gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m100_attackAnimationFinished = 1;
+        }
+        break;
+    case 1:
+        if ((pDragon->m1C0_statusModifiers & 0x400) == 0)
+        {
+            pDragon->m8C.m4C = 0x1000;
+            pDragon->m1EC_shieldDuration = 0;
+            shield_createSphere(pThis, pThis->mE8_pPosition);
+            pThis->getTask()->markFinished();
+        }
+        else if (battleEngine_isPlayerTurnActive() != 1)
+        {
+            pDragon->m1EC_shieldDuration--;
+            if (pDragon->m1EC_shieldDuration < 1)
+            {
+                pDragon->m8C.m4C = 0x1000;
+                pDragon->m1C0_statusModifiers &= ~0x400;
+                pDragon->m1EC_shieldDuration = 0;
+                shield_createSphere(pThis, pThis->mE8_pPosition);
+                pThis->mEC_timer = 0x3C;
+                pThis->mE4_state++;
+            }
+        }
+        break;
+    case 2:
+        pThis->mEC_timer--;
+        if (pThis->mEC_timer < 0)
+        {
+            pThis->getTask()->markFinished();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 // BTL_A3::060852fc
 static void useItem_applyShieldEffect(s_battleEngine* pThis, sVec3_FP* pPosition)
 {
-    // Creates a shield barrier visual effect around the dragon.
-    // TODO: full 3D shield sphere rendering task (FUN_06031184 creates a 0x128-byte task
-    // with update at LAB_060853a4 that renders the shield sphere for 0x3C frames)
+    sShieldTask* pNewTask = createSiblingTaskFromFunction<sShieldTask>(pThis, &sShieldTask_Update);
+    if (pNewTask == nullptr)
+    {
+        return;
+    }
+    pNewTask->m0_fileBundle = pThis->m0_fileBundle;
+    pNewTask->m4_vd1Allocation = pThis->m4_vd1Allocation;
+    pNewTask->mC_position = sVec3_FP(0, 0, 0);
+    pNewTask->mDC_scale = 0;
+    pNewTask->mE4_state = 0;
+    pNewTask->mE8_pPosition = pPosition;
+    pNewTask->mEC_timer = 0;
+    pNewTask->mEE = 0;
+    pNewTask->mF0_counter = 0;
+    pNewTask->mF2_period = 0x3C;
+    gBattleManager->m10_battleOverlay->m18_dragon->m8C.m4C = 0x5000;
     playSystemSoundEffect(0x11);
 }
 
@@ -3843,7 +3924,7 @@ static void useItemApplyEffect(s_battleEngine* pThis)
     case m33_speedChip:
     {
         pDragon->m1EA_agilityBuffTimer = -1;
-        pDragon->m1DC_poisonTimer = 0;
+        pDragon->m1D8_statusTimers[eDragonStatus_slow] = 0;
         pDragon->m1C0_statusModifiers &= ~0x4;
         pDragon->m1C0_statusModifiers |= 0x200;
         s16 val = createBattleCommandMenuSub2(0x3C);
@@ -3925,7 +4006,7 @@ static void useItemSub0(s8 param1, u32 param2)
         param2 = param2 + 4;
     }
 
-    u8 effectIndex = (u8)(effectTable[param2 & 0xFF] & 0xFF);
+    u16 effectIndex = effectTable[param2 & 0xFF];
     battleGrid_setCameraFov(0x38e38e3);
     pBattleEngine->m3D0 = createItemVisualEffect(dramAllocatorEnd[0].mC_fileBundle, effectIndex, &pBattleEngine->m104_dragonPosition, &pBattleEngine->m104_dragonPosition, 1, 1);
 }
@@ -4050,68 +4131,67 @@ static void battleEngine_useBerserkApplyEffect(s_battleEngine* pThis)
     if (berserkType == 0)
     {
         // Direct attack berserk
-        if (!berserkBeginAttack(pThis, 0))
-            return;
-
         // Switch on berserk ID to create specific attack
-        switch (berserkId)
+        if (berserkBeginAttack(pThis, 0))
         {
-        case m91_phantomSlashers:
-            berserk_createPhantomSlashers(pThis, 0);
-            break;
-        case m92_wraithSlashers:
-            berserk_createPhantomSlashers(pThis, 1);
-            break;
-        case m93_onslaught:
-            berserk_createPhantomSlashers(pThis, 2);
-            break;
-        case m97_cleansingWave:
-            berserk_createCleansingWave(pThis);
-            break;
-        case m98_dragonPhoenix:
-            berserk_createDragonPhoenix(pThis);
-            break;
-        case m99_prismLaser:
-            berserk_createLaser(pThis, 1);
-            break;
-        case m9B_plasmaVortex:
-            berserk_createPlasmaVortex(pThis);
-            break;
-        case m9C_lightningStorm:
-            berserk_createLightningStorm(pThis);
-            break;
-        case m9D_plasmaSwarm:
-            berserk_createPlasmaSwarm(pThis);
-            break;
-        case m9E_berserkerRage:
-            berserk_createBerserkerRage(pThis, 0, &pDragon->mFC_hotpoints[2]);
-            break;
-        case m9F_laserStorm:
-            berserk_createLaserStorm(pThis);
-            break;
-        case mA0_chainLaser:
-            berserk_createLaser(pThis, 0);
-            break;
-        case mA2_huntingScythe:
-            berserk_createHuntingScythe(pThis);
-            break;
-        case mA4_energyPrism:
-            berserk_createEnergyPrism(pThis);
-            break;
-        case m95_judgementDay:
-            useItem_applyHealing(pThis, 1);
-            break;
-        case m96_armageddon:
-            useItem_applyHealing(pThis, 2);
-            break;
-        case mA1_holySphere:
-            useItem_applyHealing(pThis, 0);
-            break;
-        default:
-            break;
+            switch (berserkId)
+            {
+            case m91_phantomSlashers:
+                berserk_createPhantomSlashers(pThis, 0);
+                break;
+            case m92_wraithSlashers:
+                berserk_createPhantomSlashers(pThis, 1);
+                break;
+            case m93_onslaught:
+                berserk_createPhantomSlashers(pThis, 2);
+                break;
+            case m97_cleansingWave:
+                berserk_createCleansingWave(pThis);
+                break;
+            case m98_dragonPhoenix:
+                berserk_createDragonPhoenix(pThis);
+                break;
+            case m99_prismLaser:
+                berserk_createLaser(pThis, 1);
+                break;
+            case m9B_plasmaVortex:
+                berserk_createPlasmaVortex(pThis, 0);
+                break;
+            case m9C_lightningStorm:
+                berserk_createLightningStorm(pThis);
+                break;
+            case m9D_plasmaSwarm:
+                berserk_createPlasmaSwarm(pThis);
+                break;
+            case m9E_berserkerRage:
+                berserk_createBerserkerRage(pThis, 0, &pDragon->mFC_hotpoints[2]);
+                break;
+            case m9F_laserStorm:
+                berserk_createLaserStorm(pThis);
+                break;
+            case mA0_chainLaser:
+                berserk_createLaser(pThis, 0);
+                break;
+            case mA2_huntingScythe:
+                berserk_createHuntingScythe(pThis);
+                break;
+            case mA4_energyPrism:
+                berserk_createEnergyPrism(pThis);
+                break;
+            case m95_judgementDay:
+                useItem_applyHealing(pThis, 1);
+                break;
+            case m96_armageddon:
+                useItem_applyHealing(pThis, 2);
+                break;
+            case mA1_holySphere:
+                useItem_applyHealing(pThis, 0);
+                break;
+            default:
+                break;
+            }
         }
 
-        // After attack: check if frame counter reached end
         if (pThis->m384_battleModeDelay != 0x27)
             return;
 
@@ -4137,7 +4217,8 @@ static void battleEngine_useBerserkApplyEffect(s_battleEngine* pThis)
             return;
         }
 
-        if (!berserkBeginAttack(pThis, 1))
+        berserkBeginAttack(pThis, 1);
+        if (pThis->m384_battleModeDelay != 10)
             return;
 
         // Switch on (berserkId - 0x94)
@@ -4170,26 +4251,21 @@ static void battleEngine_useBerserkApplyEffect(s_battleEngine* pThis)
         case 0x17: // 0xAB genesis
         case 0x18: // 0xAC berserker wing
         {
-            // HP heal - amount from lookup table
-            s32 healAmount = setDividend((s32)mainGameState.gameStats.mB8_maxHP << 16, 0x20000, 0x30000);
-            healAmount = (s16)((u32)(healAmount + 0x8000) >> 16);
+            s32 healAmount = berserkLookupHealAmount((s16)berserkId);
             berserkApplyHealEffect(pThis, healAmount, 0);
-            if (berserkId == mAA_healMaxis || berserkId == mAB_genesis || berserkId == mAC_berserkerWing)
-                berserkConsumeBP(pThis, 1);
-            else
-                berserkConsumeBP(pThis, 3);
+            berserkConsumeBP(pThis, 1);
             return;
         }
         case 0x19: // 0xAD recover - cure all status
         {
             berserkConsumeBP(pThis, 1);
             pDragon->m1C0_statusModifiers &= ~0x7F;
-            pDragon->m1D8 = 0;
-            pDragon->m1DA = 0;
-            pDragon->m1DC_poisonTimer = 0;
-            pDragon->m1DE = 0;
-            pDragon->m1E0 = 0;
-            pDragon->m1E2 = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_stun] = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_poison] = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_slow] = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_stop] = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_pain] = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_bind] = 0;
             s16 val = createBattleCommandMenuSub2(0x3C);
             pThis->m3B4.m0_max = (s32)val << 16;
             createStatusCureVisualEffect(pThis, 10);
@@ -4200,7 +4276,7 @@ static void battleEngine_useBerserkApplyEffect(s_battleEngine* pThis)
             s32 healAmount = FP_Div((s32)mainGameState.gameStats.mBA_maxBP << 16, 0x50000);
             healAmount = (s16)((u32)(healAmount + 0x8000) >> 16);
             berserkApplyHealEffect(pThis, healAmount, 1);
-            berserkConsumeBP(pThis, 1);
+            berserkConsumeBP(pThis, 3);
             return;
         }
         case 0x1B: // 0xAF swift wing - defense buff
@@ -4211,7 +4287,7 @@ static void battleEngine_useBerserkApplyEffect(s_battleEngine* pThis)
             return;
         case 0x1C: // 0xB0 escape - agility buff + cure poison
             pDragon->m1EA_agilityBuffTimer = -1;
-            pDragon->m1DC_poisonTimer = 0;
+            pDragon->m1D8_statusTimers[eDragonStatus_slow] = 0;
             pDragon->m1C0_statusModifiers &= ~0x4;
             pDragon->m1C0_statusModifiers |= 0x200;
             {
@@ -4233,7 +4309,6 @@ static void battleEngine_useBerserkApplyEffect(s_battleEngine* pThis)
             return;
         }
         default:
-            pThis->m188_flags.m100_attackAnimationFinished = 1;
             return;
         }
     }
@@ -4496,7 +4571,7 @@ void battleEngine_updateBattleMode_4_useBerserk(s_battleEngine* pThis)
                 dragonFieldTaskDrawSub1Sub1(local_24.m0_X, local_24.m4_Y, local_24.m8_Z, 0x7000);
                 s16 selectedBerserk = pThis->m3A2_selectedBerserk;
                 if (selectedBerserk == 0x95 || selectedBerserk == 0x96 || selectedBerserk == 0xA1) {
-                    FUN_06096048(pThis);
+                    createSparkParticlesEffect(pThis);
                 }
                 pThis->m384_battleModeDelay = 0;
                 pThis->m38D_battleSubMode++;
@@ -4533,7 +4608,7 @@ void battleEngine_updateBattleMode_4_useBerserk(s_battleEngine* pThis)
         }
         break;
     case 5:
-        if (pThis->m384_battleModeDelay++ < 10)
+        if (pThis->m384_battleModeDelay++ <= 10)
             break;
         pThis->m394 = 0;
         battleEngine_UpdateSub7Sub1();
@@ -4547,7 +4622,7 @@ void battleEngine_updateBattleMode_4_useBerserk(s_battleEngine* pThis)
         }
         break;
     case 6:
-        if (pThis->m384_battleModeDelay++ < 15)
+        if (pThis->m384_battleModeDelay++ <= 15)
             break;
         pThis->m384_battleModeDelay = 0;
         pThis->m38D_battleSubMode++;
@@ -4564,7 +4639,7 @@ void battleEngine_updateBattleMode_4_useBerserk(s_battleEngine* pThis)
         pThis->m38D_battleSubMode++;
         break;
     case 9:
-        if (pThis->m384_battleModeDelay++ < 4)
+        if (pThis->m384_battleModeDelay++ <= 4)
             break;
         battleEngine_SetBattleMode16();
         break;
@@ -4573,30 +4648,32 @@ void battleEngine_updateBattleMode_4_useBerserk(s_battleEngine* pThis)
     }
 }
 
+// BTL_A3::06066350
 void battleEngine_updateBattleMode_3_shootEnemyWithHomingLaserSub0(s_battleEngine* pThis, sVec3_FP* param_2)
 {
     param_2->zeroize();
 
-    switch (gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant)
+    u8 quadrant = gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant;
+    switch (quadrant)
     {
     case 0:
-        (*param_2)[2] = -pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
-        (*param_2)[0] = pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
+        param_2->m8_Z = pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2;
+        param_2->m0_X = -(pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2);
         break;
     case 1:
-        (*param_2)[0] = pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
-        (*param_2)[2] = -pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
+        param_2->m0_X = pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2;
+        param_2->m8_Z = -(pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2);
         break;
     case 2:
-        (*param_2)[2] = pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
-        (*param_2)[0] = -pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
+        param_2->m8_Z = -(pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2);
+        param_2->m0_X = pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2;
         break;
     case 3:
-        (*param_2)[0] = -pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
-        (*param_2)[2] = -pThis->m45C_perQuadrantDragonSpeed[gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant] / 4;
+        param_2->m0_X = -(pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2);
+        param_2->m8_Z = -(pThis->m45C_perQuadrantDragonSpeed[quadrant].asS32() >> 2);
         break;
     default:
-        assert(0);
+        break;
     }
 }
 
